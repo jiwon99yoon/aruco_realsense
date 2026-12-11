@@ -58,6 +58,12 @@ visible, move it slowly through a few poses. Each new marker's placement in
 the box frame is optimized over --learn-samples frames, saved to
 --extra-markers and used immediately; later runs load it automatically.
 
+Recording color + depth + pose for offline work (rgbd_recorder.py), /box_tf unchanged:
+  python3 6_publish_box_tf.py --record ~/box_rec --depth-mode NFOV_UNBINNED --no-depth-fusion
+--no-depth-fusion captures depth for the recording only, so the published pose stays the
+RGB-only ArUco pose used in the experiments so far. Without --depth-mode only color is saved.
+Summary of a finished run: python3 rgbd_recorder.py ~/box_rec/<yymmdd_HHMMSS>
+
 Keys (display window): q quit
 """
 
@@ -79,6 +85,7 @@ from std_msgs.msg import Bool
 from visualization_msgs.msg import Marker, MarkerArray
 
 from azure_kinect_camera import add_exposure_args, get_camera_intrinsics, start_azure_kinect
+from rgbd_recorder import add_record_args, capture_dev_timestamps, pose_fields, recorder_from_args
 
 
 # ----------------------------------------------------------------------------
@@ -410,6 +417,9 @@ class BoxTFPublisher(Node):
         self.K = self.K.astype(np.float64)
         self.dist = self.dist.astype(np.float64)
         self.setup_estimator(args)
+        self.capture = None
+        self.recorder = recorder_from_args(args, self.camera, self.K, self.dist,
+                                           logger=self.get_logger(), script=__file__)
 
         self.gui = not args.no_display
         if self.gui:
@@ -499,7 +509,9 @@ class BoxTFPublisher(Node):
         sys_ns = cap.color_system_timestamp_nsec   # perf_counter_ns() clock
         stamp_ns = time.time_ns() - (time.perf_counter_ns() - sys_ns)
         img = cv2.cvtColor(color, cv2.COLOR_BGRA2BGR) if color.shape[2] == 4 else color.copy()
-        self.depth = cap.transformed_depth if self.args.depth_mode != "OFF" else None
+        fuse = self.args.depth_mode != "OFF" and not self.args.no_depth_fusion
+        self.depth = cap.transformed_depth if fuse else None
+        self.capture = cap          # the recorder copies depth from it
         return img, stamp_ns
 
     # -- measurement ----------------------------------------------------------
@@ -866,6 +878,8 @@ class BoxTFPublisher(Node):
                 if img is None:
                     continue
                 t_now = stamp_ns * 1e-9
+                # copy before measure()/draw_status() draw overlays on img
+                snap = img.copy() if self.recorder is not None and self.recorder.wants_next() else None
 
                 meas, predicted, publish = self.step(img, t_now, self.depth)
                 self.log_stats()
@@ -876,6 +890,8 @@ class BoxTFPublisher(Node):
                     self.publish(stamp_ns, pos, Rk, predicted)
                 else:
                     self.delete_marker()
+                if self.recorder is not None:
+                    self.record_frame(stamp_ns, snap, meas, predicted, publish)
 
                 if self.gui:
                     self.draw_status(img, meas, predicted, publish, t_now)
@@ -884,7 +900,20 @@ class BoxTFPublisher(Node):
                         break
         finally:
             self.camera.stop()
+            if self.recorder is not None:
+                self.recorder.close()
             cv2.destroyAllWindows()
+
+    def record_frame(self, stamp_ns, snap, meas, predicted, publish):
+        """One frames.csv row (+ images when snap is not None). Poses in the camera frame."""
+        row = dict(published=publish, predicted=bool(predicted and publish),
+                   n_ids=len(meas["ids"]) if meas else 0,
+                   rms_px=meas["rms"] if meas else None,
+                   n_depth=meas["n_depth"] if meas else 0)
+        row.update(pose_fields("kf", *(self.kf.state() if publish else (None, None))))
+        row.update(pose_fields("meas", *((meas["p"], meas["R"]) if meas else (None, None))))
+        row["color_dev_us"], row["depth_dev_us"] = capture_dev_timestamps(self.capture)
+        self.recorder.add(stamp_ns, snap, self.capture, row)
 
     def log_stats(self):
         now = time.monotonic()
@@ -896,7 +925,8 @@ class BoxTFPublisher(Node):
             f"fps={st['frames']/dt:.1f} | meas_ok={st['ok']} no_det={st['no_det']} "
             f"rms_rej={st['rms_rej']} gate_rej={st['gate_rej']} soft={st['soft']} recovered={st['rec']} "
             f"dropped={st['drop']} | published={st['pub']} (pred {st['pred']}) | "
-            f"last {self.last_info}")
+            f"last {self.last_info}"
+            + (f" | {self.recorder.stats_text()}" if getattr(self, "recorder", None) else ""))
         for k in st:
             st[k] = 0
         self.stats_t0 = now
@@ -935,6 +965,8 @@ class BoxTFPublisher(Node):
             T = self.cam_to_map()
             if T is None:
                 return              # fail safe: no pose without a valid map frame
+            if getattr(self, "recorder", None) is not None:
+                self.recorder.set_cam_to_map(a.map_frame, T[0].as_quat(), T[1])
             pos, R, frame = T[0].apply(pos) + T[1], T[0] * R, a.map_frame
 
         msg = PoseStamped()
@@ -1044,6 +1076,8 @@ def build_arg_parser():
                     choices=["OFF", "NFOV_UNBINNED", "NFOV_2X2BINNED", "WFOV_2X2BINNED"],
                     help="fuse Azure Kinect depth (experimental: steadier when the box is still, "
                          "no gain while it moves; e.g. NFOV_UNBINNED)")
+    ap.add_argument("--no-depth-fusion", action="store_true",
+                    help="capture depth (for --record) but keep the pose RGB-only")
     ap.add_argument("--depth-sigma", type=float, default=0.005, help="per-sample depth noise [m]")
     ap.add_argument("--depth-grid", type=int, default=6, help="depth samples per face = grid^2")
     ap.add_argument("--depth-margin", type=float, default=0.8,
@@ -1100,6 +1134,7 @@ def build_arg_parser():
     ap.add_argument("--check", action="store_true", help="log per-marker yaw vs ID4")
     add_exposure_args(ap)
     ap.add_argument("--no-display", action="store_true")
+    add_record_args(ap)
     return ap
 
 
