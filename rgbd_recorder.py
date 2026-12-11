@@ -2,19 +2,22 @@
 Record what the ArUco node sees: color + depth images and the per-frame pose, for offline work
 (mask / depth based pose estimation compared against the ArUco pose).
 
-Used by 6_publish_box_tf.py (--record DIR). The camera can be opened by one process only, so
-the recording lives inside the node that owns it. Images are written by a background thread,
-so /box_tf timing does not change; if the disk falls behind, frames are dropped from the
-recording (never from /box_tf) and counted.
+Used by 6_publish_box_tf.py and 7_publish_cube_tf.py (same --record options; the cube node
+inherits them from the box node). The camera can be opened by one process only, so the
+recording lives inside the node that owns it. Images are written by a background thread, so
+the published pose (/box_tf or /cube_tf) keeps its timing; if the disk falls behind, frames are
+dropped from the recording (never from the topic) and counted.
 
 Layout of one run, DIR/<yymmdd_HHMMSS>/:
-  meta.json         args, color K / dist, image sizes, depth mode, git commit,
+  meta.json         script, topic, object (frame name, size, marker length), args, color K /
+                    dist, image sizes, depth mode, git commit,
                     cam_to_map (map-frame <- camera, filled once the TF is seen)
   calibration.json  Azure Kinect factory calibration (camera.calibration_raw). Holds the depth
                     intrinsics and depth -> color extrinsics, so raw depth can be registered to
                     the color image offline (pyk4a Calibration.from_raw + transformation).
   frames.csv        one row per camera frame (all frames, not only the saved ones):
-                    frame, stamp_ns (= /box_tf header stamp), saved, published, predicted,
+                    frame, stamp_ns (= header stamp of /box_tf or /cube_tf), saved,
+                    published, predicted,
                     kf_* (filtered pose, camera frame), meas_* (raw ArUco measurement,
                     camera frame), n_ids, rms_px, n_depth, color_dev_us, depth_dev_us
                     position in m, quaternion xyzw; NaN when not available
@@ -33,6 +36,7 @@ import os
 import queue
 import shutil
 import subprocess
+import sys
 import threading
 
 import cv2
@@ -51,7 +55,7 @@ def add_record_args(ap):
     g.add_argument("--record", default="",
                    help="save color/depth/pose under DIR/<yymmdd_HHMMSS>/ (off when empty). "
                         "For depth also pass --depth-mode NFOV_UNBINNED; add --no-depth-fusion "
-                        "to keep /box_tf RGB-only as in the experiments so far")
+                        "to keep the published pose RGB-only as in the experiments so far")
     g.add_argument("--record-every", type=int, default=2,
                    help="save every N-th frame (2 = 15 fps at 30 fps); frames.csv keeps all frames")
     g.add_argument("--record-depth", choices=["raw", "registered", "none"], default="raw",
@@ -249,9 +253,16 @@ def recorder_from_args(args, camera, K, dist, logger=None, script=None):
         (logger.warn if logger else print)(msg)
         depth = "none"
     calib_raw = getattr(camera, "calibration_raw", None)
+    script = os.path.abspath(script or sys.argv[0] or __file__)   # the node actually run (6 or 7)
     meta = dict(
-        script=os.path.basename(script or ""),
-        git=_git_commit(os.path.dirname(os.path.abspath(script or __file__))),
+        script=os.path.basename(script),
+        git=_git_commit(os.path.dirname(script)),
+        topic=getattr(args, "topic", None),
+        object=dict(frame=getattr(args, "box_frame", None),
+                    size_xyz=[getattr(args, k, None) for k in ("box_x", "box_y", "box_z")],
+                    marker_length=getattr(args, "marker_length", None)),
+        map_frame=getattr(args, "map_frame", None),
+        cam_frame=getattr(args, "cam_frame", None),
         args=vars(args),
         color_size=[args.width, args.height],
         color_K=np.asarray(K).tolist(),
@@ -259,7 +270,7 @@ def recorder_from_args(args, camera, K, dist, logger=None, script=None):
         depth_mode=args.depth_mode,
         depth_units="mm",
         serial=getattr(camera, "serial", None),
-        stamp_note="stamp_ns = color exposure time on the wall clock, same as /box_tf header",
+        stamp_note="stamp_ns = color exposure time on the wall clock, same as the topic header",
     )
     return RgbdRecorder(args.record, every=args.record_every, depth=depth,
                         color_format=args.record_color, max_queue=args.record_queue,

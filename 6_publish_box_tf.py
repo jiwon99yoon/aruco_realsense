@@ -434,7 +434,7 @@ class BoxTFPublisher(Node):
         self.setup_estimator(args)
         self.capture = None
         self.recorder = recorder_from_args(args, self.camera, self.K, self.dist,
-                                           logger=self.get_logger(), script=__file__)
+                                           logger=self.get_logger())
 
         self.gui = not args.no_display
         if self.gui:

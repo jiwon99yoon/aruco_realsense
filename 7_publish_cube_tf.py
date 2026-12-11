@@ -36,6 +36,13 @@ and keep the big box out of view - it uses the same IDs 0..3):
   python3 7_publish_cube_tf.py
   python3 7_publish_cube_tf.py --check          # verify layout
   python3 7_publish_cube_tf.py --width 1920 --height 1080   # small/far cube
+
+Recording color + depth + pose (same options as 6_publish_box_tf.py, rgbd_recorder.py),
+/cube_tf unchanged:
+  python3 7_publish_cube_tf.py --record ~/cube_rec --depth-mode NFOV_UNBINNED --no-depth-fusion
+--no-depth-fusion captures depth for the recording only (the published pose stays RGB-only;
+depth fusion was tuned on the big box faces, not on the 5 cm cube). Without --depth-mode only
+color is saved. Summary of a finished run: python3 rgbd_recorder.py ~/cube_rec/<yymmdd_HHMMSS>
 """
 
 import importlib.util
