@@ -8,6 +8,10 @@ defaults differ. 6_publish_box_tf.py must stay next to this file.
 
 * Pose = CUBE CENTER, frame_id = --map-frame (default 'base', required by the
   lift policy; a cube standing on the desk should read z ~ 0.395).
+  base is the arm-mount frame at the root of the real robot launch TF; base_link
+  does not exist there (frame details: 'Frames' in 6_publish_box_tf.py). The cube
+  lift node (ppo_liftcube_policy_node) ignores any frame_id other than 'base', so
+  do not change --map-frame for it.
 * Cube: 50 (x) x 50 (y) x 100 (z) mm, two 50 mm cubes stacked; one 40 mm
   ArUco (DICT_6X6_250) per side face, centered in the upper or lower half
   (z = +-25 mm from the cube center).
@@ -125,7 +129,7 @@ def build_arg_parser():
     ap.set_defaults(
         topic="/cube_tf",
         box_frame="cube",
-        map_frame="base_link",
+        map_frame="base",       # policy base_frame; the real robot launch TF has no base_link
         marker_length=0.04,
         box_x=0.05, box_y=0.05, box_z=0.10,
         extra_markers=os.path.join(HERE, "cube_extra_markers.yaml"),

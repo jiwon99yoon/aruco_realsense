@@ -2,7 +2,8 @@
 """
 Azure Kinect + box-face ArUco markers -> /box_tf (geometry_msgs/PoseStamped)
 
-* Pose = BOX CENTER (volume center) expressed in the camera frame.
+* Pose = BOX CENTER (volume center), frame_id = --map-frame (default 'base', see Frames below;
+  empty = camera frame).
 * Markers: top face ID 0..4 (layout below) + any markers on other faces
   learned with --learn and stored in --extra-markers (YAML). Works with any
   subset visible, from any face. Per frame:
@@ -24,13 +25,27 @@ Azure Kinect + box-face ArUco markers -> /box_tf (geometry_msgs/PoseStamped)
 * Also broadcasts TF <cam-frame> -> <box-frame> (default 'box'), same pose
   and stamp as /box_tf (disable with --no-tf).
 * With --map-frame NAME, /box_tf and the marker are expressed in NAME instead
-  of the camera frame (NAME -> <cam-frame> looked up from TF, e.g. the
-  base_link -> camera static TF of 4_publish_basecam_tf.py).
+  of the camera frame (NAME -> <cam-frame> looked up from TF). Empty = camera frame.
 * /box_tf/marker (visualization_msgs/MarkerArray): the box as a CUBE, green =
   measured, orange = predicted. Deleted when tracking is lost (no lifetime,
   so RViz on another machine with a different clock still shows it).
 * If no marker has been accepted for longer than --max-predict (default 0.2 s),
   nothing is published (robot side faults after 0.3 s -> fail safe).
+
+Frames (real robot launch fr3_action_controller.launch.py, load_mobile true ->
+fr3_husky_description/robots/dual_fr3.urdf.xacro with mobile:=true):
+  base                arm-mount plate between the two arms; root of the TF tree.
+                      base_frame of every policy node (box, cube, cabinet) and the robot
+                      root in the Isaac Lab training env.
+  mobile_base         Husky body, at (-0.345, 0, -0.26) m from base.
+  top_azure_rgb_link  Azure Kinect color camera (OpenCV optical axes), fixed to mobile_base
+                      with config/TF_base2cam.yaml (made by 3_calculate_tf_base2cam.py
+                      --base-frame mobile_base).
+  So --map-frame base (default) resolves base -> mobile_base -> top_azure_rgb_link and
+  /box_tf comes out in the policy frame without any conversion.
+  base_link does NOT exist in this tree: it is the same Husky body frame under the name used
+  by dual_fr3_husky.urdf.xacro / the original fr3_husky package (devel's old default).
+  Do not run 4_publish_basecam_tf.py with this launch: the URDF already publishes the camera.
 
 Box frame : x -> toward camera, y -> robot's left (ID0/ID3 side), z -> up
 Box size  : 410 (y, left-right) x 310 (x, front-back) x 280 (z) mm
@@ -1041,9 +1056,11 @@ def build_arg_parser():
     ap.add_argument("--cam-frame", default="top_azure_rgb_link")
     ap.add_argument("--box-frame", default="box", help="child frame of the camera->box TF")
     ap.add_argument("--no-tf", action="store_true", help="do not broadcast camera->box TF")
-    ap.add_argument("--map-frame", default="base_link",
-                    help="publish /box_tf and the marker in this frame (looked up from TF), "
-                         "e.g. base_link or map; default: camera frame")
+    ap.add_argument("--map-frame", default="base",
+                    help="publish /box_tf and the marker in this frame (looked up from TF). "
+                         "base = arm-mount frame, root of the real robot launch TF "
+                         "(dual_fr3.urdf.xacro mobile:=true, which has no base_link) and the "
+                         "policy base_frame; empty = camera frame. See 'Frames' in the header")
     ap.add_argument("--no-marker", action="store_true", help="do not publish <topic>/marker")
     ap.add_argument("--dictionary", choices=["4X4_50", "5X5_100", "6X6_250", "7X7_1000"],
                     default="6X6_250")

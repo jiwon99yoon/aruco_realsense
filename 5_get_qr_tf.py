@@ -3,6 +3,16 @@
 Detect an ArUco marker with an Azure Kinect camera and publish
 <base_frame> -> <qr_frame> as a TF in real time.
 
+Frames (defaults match the real robot launch, dual_fr3.urdf.xacro mobile:=true;
+details in the 'Frames' part of 6_publish_box_tf.py):
+    --base-frame base               output frame: arm-mount frame = policy base_frame.
+                                    base_link does not exist in this launch.
+    --cam-frame top_azure_rgb_link  the camera link the URDF hangs on mobile_base with
+                                    config/TF_base2cam.yaml (same frame as /box_tf uses).
+    The TF <base_frame> -> <cam_frame> must exist (robot launch running). Use
+    --cam-frame azure_kinect_camera only together with 4_publish_basecam_tf.py, without
+    the robot launch.
+
 Key:
     q : quit node
 """
@@ -203,8 +213,11 @@ def main():
         choices=["4X4_50", "5X5_100", "6X6_250", "7X7_1000"],
         default="6X6_250",
     )
-    ap.add_argument("--base-frame", default="base_link")
-    ap.add_argument("--cam-frame", default="azure_kinect_camera")
+    ap.add_argument("--base-frame", default="base",
+                    help="output frame; base = arm-mount frame (real robot launch TF has no base_link)")
+    ap.add_argument("--cam-frame", default="top_azure_rgb_link",
+                    help="camera frame in TF; top_azure_rgb_link = camera link of the robot URDF "
+                         "(azure_kinect_camera only with 4_publish_basecam_tf.py)")
     ap.add_argument("--qr-frame", default="object_frame")
     ap.add_argument(
         "--filter-N",

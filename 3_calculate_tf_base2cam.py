@@ -3,6 +3,23 @@ Hand-Eye TF Collector with Azure Kinect & ArUco
     s : sample TF pair
     c : calibrate + save YAML
     q : quit
+
+Eye-to-hand calibration of the fixed Azure Kinect: a marker on --ee-frame is seen
+by the camera while the arm moves; solving AX = XB gives X = <--base-frame> -> camera
+(OpenCV optical axes), saved to --output.
+
+Which base frame: the YAML is copied to fr3_husky_description/config/TF_base2cam.yaml,
+and the robot URDF mounts the camera (top_azure_rgb_link) on the Husky body with it:
+    dual_fr3.urdf.xacro mobile:=true (real robot launch)  -> parent mobile_base
+    dual_fr3_husky.urdf.xacro                             -> parent base_link
+mobile_base and base_link are the same physical frame (Husky body) under two names.
+So calibrate in that frame, with the TF of the launch that is running:
+    --base-frame mobile_base   real robot launch (fr3_action_controller, load_mobile true) [default]
+    --base-frame base_link     only when dual_fr3_husky.urdf.xacro is running
+Do NOT use --base-frame base (arm-mount frame, the policy frame): base is 0.345 m in
+front of and 0.26 m above mobile_base, so a YAML made in base and mounted on
+mobile_base moves the camera, and every /box_tf and /cube_tf, by that much.
+(base_link does not exist in the real robot launch TF: no samples would be collected.)
 """
 
 import argparse
@@ -361,7 +378,10 @@ def parse_args():
     p.add_argument('--fps', type=int, default=30)
     p.add_argument('--camera-serial', default=None,
                    help='Azure Kinect serial number to use. If omitted or "none", use the first detected camera.')
-    p.add_argument('--base-frame', default='base_link')
+    p.add_argument('--base-frame', default='mobile_base',
+                   help='frame the YAML is expressed in = parent of the camera in the URDF: '
+                        'mobile_base for the real robot launch (dual_fr3.urdf.xacro mobile:=true), '
+                        'base_link for dual_fr3_husky.urdf.xacro. Not base (see header)')
     p.add_argument('--ee-frame',   default='left_fr3_link8')
     p.add_argument('--cam-frame',  default='camera')
     p.add_argument('--calib-frame', default='camera_calibrated')
