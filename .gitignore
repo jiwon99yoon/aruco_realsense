@@ -4,3 +4,8 @@ aruco/*.png
 __pycache__
 *.yaml
 .vscode
+# 99_auto_calibrate_base2cam.py: keep each run's record (report, samples, YAMLs) and the
+# pose list, but not the ~0.5 MB images per sample
+calib_runs/**/*.jpg
+!calib_runs/**/*.yaml
+!calib_poses.yaml

@@ -1,0 +1,47 @@
+note: left-arm joint angles [rad] for 99_auto_calibrate_base2cam.py run
+ee_frame: left_fr3_link8
+base_frame: mobile_base
+joint_names:
+- left_fr3_joint1
+- left_fr3_joint2
+- left_fr3_joint3
+- left_fr3_joint4
+- left_fr3_joint5
+- left_fr3_joint6
+- left_fr3_joint7
+poses:
+- - -0.52845
+  - -0.74803
+  - 0.01698
+  - -2.5687
+  - 0.00523
+  - 2.91515
+  - 0.80259
+- - -0.59263
+  - 0.05994
+  - -0.0839
+  - -2.17171
+  - 0.00527
+  - 3.52183
+  - 0.80259
+- - -0.60452
+  - -0.32266
+  - 0.06901
+  - -2.48616
+  - 0.00792
+  - 3.52124
+  - 0.80278
+- - -0.64518
+  - 0.01119
+  - -0.05085
+  - -2.31906
+  - 0.00861
+  - 3.60933
+  - 0.97076
+- - -0.44326
+  - 0.02431
+  - 0.09892
+  - -2.32923
+  - 0.00861
+  - 3.60968
+  - 0.97076
