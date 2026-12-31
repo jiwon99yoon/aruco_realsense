@@ -4,7 +4,8 @@ Azure Kinect + cube-side ArUco markers -> /cube_tf (geometry_msgs/PoseStamped)
 
 Same estimator as 6_publish_box_tf.py (joint PnP + Kalman gap fill, TF,
 MarkerArray, fail-safe stop after --max-predict); only the object model and
-defaults differ. 6_publish_box_tf.py must stay next to this file.
+defaults differ, and a new track starts from the upright fit (solve_init below).
+6_publish_box_tf.py must stay next to this file.
 
 * Pose = CUBE CENTER, frame_id = --map-frame (default 'base', required by the
   lift policy; a cube standing on the desk should read z ~ 0.395).
@@ -93,6 +94,29 @@ def build_cube_model(args):
 
 
 class CubeTFPublisher(box6.BoxTFPublisher):
+    def solve_init(self, used, obj, imgp, prediction):
+        """
+        One 40 mm marker fits two cube poses about equally well: the true one and one
+        tilted ~50 deg (12-31 recording: 0.05-0.2 px apart, the tilted one often fits
+        better). Tracking follows the pose it started from, so a wrong start stays.
+        A cube standing on the desk is upright: without a prediction (start, or lost
+        for --reinit-after), take the fit closest to upright. Later frames follow the
+        prediction as before, so a real tilt is still tracked.
+        """
+        init = super().solve_init(used, obj, imgp, prediction)
+        if (init is None or prediction is not None or self.args.no_upright_start
+                or not self.args.map_frame):
+            return init
+        T = self.cam_to_map()
+        if T is None:
+            return None         # "up" is unknown: wait for the TF (no /cube_tf without it anyway)
+        # super() takes the fit closest to the given rotation. The two fits also differ in
+        # yaw when the cube is turned, so ask with an upright cube at every 30 deg of yaw.
+        fits = [super(CubeTFPublisher, self).solve_init(
+                    used, obj, imgp, (init[1], T[0].inv() * Rotation.from_euler("z", yaw, degrees=True)))
+                for yaw in range(0, 360, 30)]
+        return max(fits, key=lambda f: (T[0] * f[0]).apply([0.0, 0.0, 1.0])[2])
+
     def log_marker_yaws(self, corners, ids):
         """--check: cube pose implied by each visible marker on its own."""
         loc = box6.marker_local_corners(self.args.marker_length)
@@ -133,6 +157,9 @@ def build_arg_parser():
     ap.description = "Publish /cube_tf (cube center PoseStamped) from ArUco"
     ap.add_argument("--layout", nargs="*", default=DEFAULT_LAYOUT,
                     help="markers as ID:FACE:LEVEL[:ROT_DEG], see the file header")
+    ap.add_argument("--no-upright-start", action="store_true",
+                    help="start tracking from the best fit even if it is tilted (default: a new "
+                         "track starts from the fit closest to upright, needs --map-frame with z up)")
     ap.set_defaults(
         topic="/cube_tf",
         box_frame="cube",
